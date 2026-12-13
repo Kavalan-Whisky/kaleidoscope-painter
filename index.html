@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>萬花筒繪圖 Kaleidoscope Painter｜二面體群對稱即時複製</title>
+<style>
+:root{--bg:#10101c;--panel:#1a1a2e;--panel2:#23233d;--ink:#f2f0ff;--mut:#a8a4c8;--acc:#ffcf56;--acc2:#7ee0c3;--line:#34345a}
+*{box-sizing:border-box}html,body{margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;line-height:1.55}
+header{padding:20px 16px 6px;max-width:1180px;margin:0 auto}
+h1{font-size:clamp(22px,4.5vw,34px);margin:0 0 4px}
+.sub{color:var(--mut);margin:0 0 6px;font-size:15px}
+main{max-width:1180px;margin:0 auto;padding:10px 16px 24px;display:grid;grid-template-columns:1fr;gap:14px}
+@media(min-width:920px){main{grid-template-columns:minmax(0,1fr) 320px}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
+canvas{display:block;width:100%;height:auto;border-radius:12px;background:#14142a;touch-action:none;cursor:crosshair}
+#board{aspect-ratio:1/1}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0 2px}
+button{background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:9px;padding:9px 14px;font-size:15px;cursor:pointer;min-height:42px}
+button:hover{border-color:var(--acc)}button.primary{background:var(--acc);color:#241a05;border-color:var(--acc);font-weight:700}
+button[aria-pressed="true"]{background:var(--acc2);color:#06231f;border-color:var(--acc2);font-weight:700}
+button:disabled{opacity:.4;cursor:default}
+label.ctl{display:block;font-size:14px;color:var(--mut);margin:12px 0 2px}
+label.ctl b{color:var(--ink);float:right;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--acc);height:32px}
+select{width:100%;background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:9px;padding:10px;font-size:15px;min-height:42px}
+input[type=color]{width:64px;height:42px;border:1px solid var(--line);border-radius:9px;background:var(--panel2);padding:3px;cursor:pointer}
+.chk{display:flex;gap:8px;align-items:center;font-size:15px;margin:12px 0 2px;cursor:pointer}
+.chk input{width:20px;height:20px;accent-color:var(--acc)}
+.swatches{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.sw{width:36px;height:36px;border-radius:50%;border:2px solid var(--line);cursor:pointer;padding:0;min-height:36px}
+.sw[aria-pressed="true"]{border-color:#fff;transform:scale(1.12)}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.stat{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.stat .k{font-size:12px;color:var(--mut)}.stat .v{font-size:18px;font-weight:700;font-variant-numeric:tabular-nums}
+.note{font-size:13px;color:var(--mut)}
+footer{max-width:1180px;margin:0 auto;padding:0 16px 28px;color:var(--mut);font-size:13px}
+</style>
+</head>
+<body>
+<header>
+<h1>🔮 萬花筒繪圖</h1>
+<p class="sub">在畫布上任意塗畫（滑鼠或手指皆可），每一筆會依<strong>二面體群 D<sub>N</sub></strong> 即時複製：N 次旋轉＋N 次鏡射，共 2N 份對稱圖案。關閉鏡射則只剩 N 次旋轉（循環群 C<sub>N</sub>）。</p>
+</header>
+<main>
+<section class="card">
+<canvas id="board" width="900" height="900" aria-label="萬花筒畫布，在此塗畫"></canvas>
+<div class="row">
+<button id="btnUndo">↩ 復原</button>
+<button id="btnRedo">↪ 重做</button>
+<button id="btnClear">🧹 清除全部</button>
+<button id="btnDemo">✨ 示範圖案</button>
+<button id="btnPng" class="primary">⬇ 下載 PNG</button>
+</div>
+<p class="note" id="status">—</p>
+</section>
+<aside class="card">
+<label class="ctl" for="rngSectors">對稱扇區 N<b id="vSectors">12</b></label>
+<input type="range" id="rngSectors" min="2" max="24" step="1" value="12">
+<label class="chk"><input type="checkbox" id="chkMirror" checked> 鏡射複製（二面體群 D<sub>N</sub>，共 2N 份）</label>
+<label class="ctl" for="rngBrush">筆刷大小<b id="vBrush">6</b></label>
+<input type="range" id="rngBrush" min="1" max="40" step="1" value="6">
+<label class="ctl" for="colorPick">筆刷顏色</label>
+<div class="row" style="margin-top:4px">
+<input type="color" id="colorPick" value="#ffcf56">
+<label class="chk" style="margin:0"><input type="checkbox" id="chkRainbow"> 每筆隨機色</label>
+</div>
+<div class="swatches" id="swatches"></div>
+<label class="ctl" for="selBg">背景</label>
+<select id="selBg">
+<option value="#14142a" selected>深夜紫</option>
+<option value="#000000">純黑</option>
+<option value="#f7f3e9">米白紙</option>
+<option value="#0b3527">深綠</option>
+<option value="#3a0d1e">酒紅</option>
+</select>
+<label class="chk"><input type="checkbox" id="chkGuides" checked> 顯示扇區輔助線</label>
+<label class="chk"><input type="checkbox" id="chkEraser"> 橡皮擦（以背景色塗抹）</label>
+<div class="stats">
+<div class="stat"><div class="k">目前複製份數</div><div class="v" id="stCopies">—</div></div>
+<div class="stat"><div class="k">已畫筆畫</div><div class="v" id="stStrokes">—</div></div>
+</div>
+<p class="note">說明：每一筆會記住它繪製當下的 N 與鏡射設定，之後調整滑桿不會改變舊筆畫，只影響新筆畫。橡皮擦其實是以目前背景色覆蓋（換背景後舊擦痕會顯形），這是刻意的簡化，誠實標示。</p>
+</aside>
+</main>
+<footer>
+<p>免責聲明：本頁為非營利教育／娛樂用途的對稱幾何演示，圖案完全在你的裝置上即時生成、不上傳任何資料；下載的 PNG 僅供個人使用。</p>
+</footer>
+<script>
+"use strict";
+/* ================= 二面體群核心（可測試） =================
+   座標以畫布中心為原點。D_N 有 2N 個元素：
+   旋轉 R_i：角度 i*2π/N；鏡射 M_i：先對 x 軸鏡射 (x,-y) 再旋轉 i*2π/N。
+   全部都是等距變換（保持距離與半徑），鏡射會翻轉定向。 */
+const TAU=Math.PI*2;
+function transformPoint(p,angle,reflect){
+  const x=p.x,y=reflect?-p.y:p.y;
+  const c=Math.cos(angle),s=Math.sin(angle);
+  return {x:x*c-y*s,y:x*s+y*c};
+}
+/* 一個點在 D_N（mirror=true）或 C_N 下的全部像 */
+function replicatePoint(p,N,mirror){
+  const out=[];
+  for(let i=0;i<N;i++)out.push(transformPoint(p,i*TAU/N,false));
+  if(mirror)for(let i=0;i<N;i++)out.push(transformPoint(p,i*TAU/N,true));
+  return out;
+}
+/* 一條線段的全部像：[[a',b'], ...]，共 2N（或 N）條 */
+function replicateSegment(a,b,N,mirror){
+  const as=replicatePoint(a,N,mirror),bs=replicatePoint(b,N,mirror);
+  return as.map((p,i)=>[p,bs[i]]);
+}
+function copiesFor(N,mirror){return mirror?2*N:N;}
+/* 用戶端座標 → 畫布像素座標（考慮 CSS 縮放） */
+function clientToCanvas(clientX,clientY,rect,canvasW,canvasH){
+  return {
+    x:(clientX-rect.left)*(canvasW/rect.width),
+    y:(clientY-rect.top)*(canvasH/rect.height)
+  };
+}
+/* ================= 筆畫狀態（可測試） ================= */
+function createState(){return {strokes:[],redoStack:[]};}
+function addStroke(state,stroke){
+  if(!stroke||!stroke.points||stroke.points.length===0)return false;
+  state.strokes.push(stroke);
+  state.redoStack.length=0;
+  return true;
+}
+function undo(state){
+  const s=state.strokes.pop();
+  if(!s)return null;
+  state.redoStack.push(s);
+  return s;
+}
+function redo(state){
+  const s=state.redoStack.pop();
+  if(!s)return null;
+  state.strokes.push(s);
+  return s;
+}
+function clearStrokes(state){
+  const n=state.strokes.length;
+  state.strokes.length=0;state.redoStack.length=0;
+  return n;
+}
+/* 決定性示範圖案：參數螺旋＋花瓣弧線（座標相對中心，半徑 ≤ 0.92） */
+function demoStrokes(N,mirror){
+  const strokes=[];
+  const cols=["#ffcf56","#7ee0c3","#ff7eb6","#8ec5ff"];
+  /* 螺旋：r 由 0.08 增至 0.55，轉 1.6 圈，只畫在一個扇區附近也沒關係，複製後成花 */
+  const spiral=[];
+  for(let i=0;i<=90;i++){
+    const t=i/90,a=t*TAU*1.6,r=0.08+0.47*t;
+    spiral.push({x:r*Math.cos(a),y:r*Math.sin(a)});
+  }
+  strokes.push({points:spiral,color:cols[0],size:5,N:N,mirror:mirror});
+  /* 花瓣：r = 0.62 + 0.16 sin(3θ) 的一小段弧 */
+  const petal=[];
+  for(let i=0;i<=60;i++){
+    const a=-0.5+i/60*1.0,r=0.62+0.16*Math.sin(3*a);
+    petal.push({x:r*Math.cos(a),y:r*Math.sin(a)});
+  }
+  strokes.push({points:petal,color:cols[1],size:4,N:N,mirror:mirror});
+  /* 點陣弧：沿半徑 0.86 的短弧（以小線段呈現） */
+  const dots=[];
+  for(let i=0;i<=24;i++){
+    const a=0.15+i/24*0.55;
+    dots.push({x:0.86*Math.cos(a),y:0.86*Math.sin(a)});
+  }
+  strokes.push({points:dots,color:cols[2],size:9,N:N,mirror:mirror});
+  /* 內圈波浪 */
+  const wave=[];
+  for(let i=0;i<=70;i++){
+    const a=i/70*0.9,r=0.30+0.05*Math.sin(9*a);
+    wave.push({x:r*Math.cos(a),y:r*Math.sin(a)});
+  }
+  strokes.push({points:wave,color:cols[3],size:3,N:N,mirror:mirror});
+  return strokes;
+}
+/* ================= UI / Canvas ================= */
+const $=id=>document.getElementById(id);
+const canvas=$("board"),statusEl=$("status");
+let ctx=null;
+try{ctx=canvas&&canvas.getContext?canvas.getContext("2d"):null;}catch(e){ctx=null;}
+const state=createState();
+let drawing=null; /* 進行中的筆畫 */
+const PRESET=["#ffcf56","#ff7eb6","#7ee0c3","#8ec5ff","#c39bff","#ff9f68","#f7f3e9","#5ee06e"];
+function settings(){
+  return {
+    N:parseInt($("rngSectors").value,10),
+    mirror:$("chkMirror").checked,
+    size:parseInt($("rngBrush").value,10),
+    color:$("chkEraser").checked?$("selBg").value:$("colorPick").value,
+    bg:$("selBg").value,
+    guides:$("chkGuides").checked
+  };
+}
+function drawStroke(c,stroke,W,H){
+  const cx=W/2,cy=H/2,scale=Math.min(W,H)/2;
+  c.strokeStyle=stroke.color;
+  c.lineWidth=stroke.size;
+  c.lineCap="round";c.lineJoin="round";
+  const pts=stroke.points;
+  const copies=copiesFor(stroke.N,stroke.mirror);
+  for(let ci=0;ci<copies;ci++){
+    const reflect=stroke.mirror&&ci>=stroke.N;
+    const angle=(ci%stroke.N)*TAU/stroke.N;
+    c.beginPath();
+    for(let i=0;i<pts.length;i++){
+      const q=transformPoint(pts[i],angle,reflect);
+      const px=cx+q.x*scale,py=cy+q.y*scale;
+      if(i===0)c.moveTo(px,py);else c.lineTo(px,py);
+    }
+    if(pts.length===1){
+      const q=transformPoint(pts[0],angle,reflect);
+      c.moveTo(cx+q.x*scale,cy+q.y*scale);
+      c.lineTo(cx+q.x*scale+0.01,cy+q.y*scale);
+    }
+    c.stroke();
+  }
+}
+function redraw(){
+  const s=settings();
+  $("vSectors").textContent=String(s.N);
+  $("vBrush").textContent=String(s.size);
+  $("stCopies").textContent=String(copiesFor(s.N,s.mirror))+" 份";
+  $("stStrokes").textContent=String(state.strokes.length);
+  $("btnUndo").disabled=state.strokes.length===0;
+  $("btnRedo").disabled=state.redoStack.length===0;
+  statusEl.textContent="N="+s.N+" · "+(s.mirror?"二面體群 D":"循環群 C")+s.N+
+    " · 每筆複製 "+copiesFor(s.N,s.mirror)+" 份 · 已畫 "+state.strokes.length+" 筆";
+  if(!ctx)return;
+  const W=canvas.width,H=canvas.height,cx=W/2,cy=H/2;
+  ctx.fillStyle=s.bg;ctx.fillRect(0,0,W,H);
+  if(s.guides){
+    ctx.strokeStyle="rgba(255,255,255,0.13)";ctx.lineWidth=1;
+    for(let i=0;i<s.N;i++){
+      const a=i*TAU/s.N;
+      ctx.beginPath();ctx.moveTo(cx,cy);
+      ctx.lineTo(cx+cx*Math.cos(a),cy+cy*Math.sin(a));ctx.stroke();
+    }
+    ctx.beginPath();ctx.arc(cx,cy,Math.min(W,H)/2-2,0,TAU);ctx.stroke();
+  }
+  state.strokes.forEach(st=>drawStroke(ctx,st,W,H));
+  if(drawing)drawStroke(ctx,drawing,W,H);
+}
+/* 指標事件（滑鼠＋觸控統一走 Pointer Events） */
+function pointerPoint(ev){
+  const rect=canvas.getBoundingClientRect();
+  const p=clientToCanvas(ev.clientX,ev.clientY,rect,canvas.width,canvas.height);
+  const scale=Math.min(canvas.width,canvas.height)/2;
+  return {x:(p.x-canvas.width/2)/scale,y:(p.y-canvas.height/2)/scale};
+}
+canvas.addEventListener("pointerdown",ev=>{
+  ev.preventDefault();
+  try{if(canvas.setPointerCapture)canvas.setPointerCapture(ev.pointerId);}catch(e){}
+  const s=settings();
+  let color=s.color;
+  if($("chkRainbow").checked&&!$("chkEraser").checked){
+    color=PRESET[Math.floor(Math.random()*PRESET.length)];
+    $("colorPick").value=color;
+  }
+  drawing={points:[pointerPoint(ev)],color:color,
+    size:$("chkEraser").checked?s.size*2.5:s.size,N:s.N,mirror:s.mirror};
+  redraw();
+});
+canvas.addEventListener("pointermove",ev=>{
+  if(!drawing)return;
+  ev.preventDefault();
+  const p=pointerPoint(ev);
+  const last=drawing.points[drawing.points.length-1];
+  const dx=p.x-last.x,dy=p.y-last.y;
+  if(dx*dx+dy*dy<0.000004)return; /* 太密的點略過 */
+  drawing.points.push(p);
+  redraw();
+});
+function endStroke(){
+  if(!drawing)return;
+  addStroke(state,drawing);
+  drawing=null;
+  redraw();
+}
+canvas.addEventListener("pointerup",endStroke);
+canvas.addEventListener("pointercancel",endStroke);
+canvas.addEventListener("pointerleave",endStroke);
+/* 色票 */
+PRESET.forEach(c=>{
+  const b=document.createElement("button");
+  b.className="sw";b.style.background=c;b.setAttribute("aria-label","顏色 "+c);
+  b.setAttribute("aria-pressed",c===$("colorPick").value?"true":"false");
+  b.addEventListener("click",()=>{
+    $("colorPick").value=c;$("chkEraser").checked=false;
+    document.querySelectorAll(".sw").forEach(x=>x.setAttribute("aria-pressed","false"));
+    b.setAttribute("aria-pressed","true");
+    redraw();
+  });
+  $("swatches").appendChild(b);
+});
+$("btnUndo").addEventListener("click",()=>{undo(state);redraw();});
+$("btnRedo").addEventListener("click",()=>{redo(state);redraw();});
+$("btnClear").addEventListener("click",()=>{clearStrokes(state);redraw();});
+$("btnDemo").addEventListener("click",()=>{
+  const s=settings();
+  demoStrokes(s.N,s.mirror).forEach(st=>addStroke(state,st));
+  redraw();
+});
+$("btnPng").addEventListener("click",()=>{
+  try{
+    if(canvas.toBlob){
+      canvas.toBlob(b=>{
+        if(!b){statusEl.textContent="PNG 匯出失敗。";return;}
+        const url=URL.createObjectURL(b);
+        const a=document.createElement("a");a.href=url;a.download="kaleidoscope.png";
+        document.body.appendChild(a);a.click();a.remove();
+        setTimeout(()=>URL.revokeObjectURL(url),2000);
+      },"image/png");
+    }else statusEl.textContent="此瀏覽器不支援 PNG 匯出。";
+  }catch(e){statusEl.textContent="PNG 匯出失敗："+e.message;}
+});
+["rngSectors","chkMirror","rngBrush","colorPick","selBg","chkGuides","chkEraser"].forEach(id=>{
+  $(id).addEventListener("input",redraw);
+  $(id).addEventListener("change",redraw);
+});
+/* 開場示範，讓畫布不空白 */
+demoStrokes(12,true).forEach(st=>addStroke(state,st));
+redraw();
+
+window.__app={transformPoint,replicatePoint,replicateSegment,copiesFor,clientToCanvas,
+  createState,addStroke,undo,redo,clearStrokes,demoStrokes,state,settings,PRESET};
+</script>
+</body>
+</html>
